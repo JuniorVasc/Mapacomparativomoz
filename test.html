@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8" />
+  <title>Mapa Comparativo – IVA 16% (Moçambique)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{
+      --bg:#f7f9fb;
+      --card:#ffffff;
+      --ink:#12212b;
+      --muted:#6c7a86;
+      --primary:#0a7cff;
+      --danger:#d9534f;
+      --ok:#28a745;
+      --line:#e6ecf2;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; padding:24px; background:var(--bg); color:var(--ink);
+      font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Liberation Sans", sans-serif;
+    }
+    h1{font-size:24px; margin:0 0 4px}
+    .sub{color:var(--muted); margin:0 0 16px}
+    .toolbar{
+      display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin:16px 0;
+    }
+    .card{
+      background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin:16px 0;
+      box-shadow: 0 0 0 rgba(0,0,0,0);
+    }
+    label{font-size:13px; color:var(--muted); display:block; margin-bottom:6px}
+    input[type="text"], input[type="number"]{
+      border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:100%;
+      background:white; outline:none;
+    }
+    input[type="number"]{ text-align:right }
+    input[type="text"]:focus, input[type="number"]:focus{ border-color:var(--primary) }
+
+    .btn{
+      border:1px solid var(--line); background:white; color:var(--ink);
+      padding:8px 12px; border-radius:8px; cursor:pointer;
+    }
+    .btn:hover{ border-color:var(--primary) }
+    .btn-primary{ background:var(--primary); color:white; border-color:var(--primary) }
+    .btn-danger{ background:var(--danger); color:white; border-color:var(--danger) }
+    .btn-ok{ background:var(--ok); color:white; border-color:var(--ok) }
+
+    table{ width:100%; border-collapse:collapse; margin-top:12px }
+    thead th{
+      text-align:left; color:var(--muted); font-weight:600; font-size:13px; border-bottom:1px solid var(--line); padding:10px 8px;
+      white-space:nowrap;
+    }
+    tbody td, tfoot td{ padding:8px; border-bottom:1px solid var(--line); vertical-align:middle }
+    tfoot td{
+      font-weight:600; background:#fbfcfe;
+    }
+    .num{ text-align:right }
+    .actions{ white-space:nowrap }
+    .supplier-header{
+      display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap
+    }
+    .supplier-name{ flex:1 1 260px }
+    .totals{
+      display:flex; gap:16px; flex-wrap:wrap; align-items:center
+    }
+    .pill{
+      background:#f0f6ff; color:#0b62d6; border:1px solid #d6e6ff; padding:8px 12px; border-radius:999px; font-weight:600
+    }
+    .footer{
+      display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between
+    }
+    @media (max-width: 900px){
+      table{ display:block; overflow:auto }
+    }
+    @media print{
+      .no-print{ display:none !important }
+      body{ background:white; padding:0 }
+      .card{ border:none; box-shadow:none }
+    }
+  </style>
+</head>
+<body>
+  <h1>Mapa Comparativo</h1>
+  <p class="sub">Desenvolvido por Arménio Júnior</p>
+
+  <div class="card toolbar no-print">
+    <div>
+      <label for="ivaRate">IVA (%)</label>
+      <input id="ivaRate" type="number" value="16" min="0" step="0.01" style="width:120px" />
+    </div>
+    <button id="addSupplierBtn" class="btn btn-primary">+ Adicionar Fornecedor</button>
+    <button id="exportCsvBtn" class="btn">⭳ Exportar CSV</button>
+    <button id="printBtn" class="btn">🖨️ Imprimir</button>
+  </div>
+
+  <div id="suppliers"></div>
+
+  <div class="card">
+    <div class="footer">
+      <strong>Totais Gerais</strong>
+      <div class="totals">
+        <span class="pill">Soma Preço Total: <span id="grandTotalPrice">MZN 0,00</span></span>
+        <span class="pill">Soma IVA: <span id="grandTotalVAT">MZN 0,00</span></span>
+        <span class="pill">Total com IVA: <span id="grandTotalWithVAT">MZN 0,00</span></span>
+      </div>
+    </div>
+  </div>
+
+  
+<!-- Modal de instruções -->
+  <div id="helpModal">
+    <div class="modal-content">
+      <h2>Como usar o sistema</h2>
+      <ol style="padding-left:18px; line-height:1.6;">
+        <li>Defina a taxa de IVA (por padrão 16%).</li>
+        <li>Clique em <strong>+ Adicionar Fornecedor</strong> e insira o nome.</li>
+        <li>Adicione itens com Quantidade e Preço Unitário.</li>
+        <li>O sistema calcula automaticamente Preço Total, IVA e Total com IVA.</li>
+        <li>Veja os Subtotais por fornecedor e Totais Gerais no final.</li>
+        <li>Pode Exportar para CSV ou Imprimir o relatório.</li>
+      </ol>
+      <button id="closeHelpBtn">OK</button>
+    </div>
+  </div>
+
+  <script>
+    // ---------- Helpers ----------
+    const fmt = new Intl.NumberFormat('pt-MZ', { style:'currency', currency:'MZN', minimumFractionDigits:2, maximumFractionDigits:2 });
+    const toNumber = v => isNaN(parseFloat(v)) ? 0 : parseFloat(v);
+    const round2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+
+    const byId = id => document.getElementById(id);
+
+    function currentIVARate() {
+      return toNumber(byId('ivaRate').value) / 100;
+    }
+
+    // ---------- DOM Builders ----------
+    let supplierSeq = 1;
+
+    function createSupplierCard() {
+      const supId = `supplier-${supplierSeq++}`;
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'card';
+      wrapper.dataset.supplierId = supId;
+
+      wrapper.innerHTML = `
+        <div class="supplier-header">
+          <div class="supplier-name">
+            <label>Fornecedor</label>
+            <input type="text" class="input-supplier" placeholder="Nome do fornecedor" />
+          </div>
+          <button class="btn btn-ok add-item no-print">+ Adicionar Item</button>
+          <button class="btn btn-danger remove-supplier no-print">Remover Fornecedor</button>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Fornecedor</th>
+              <th>Item</th>
+              <th class="num">Quantidade</th>
+              <th class="num">Preço unitário (MZN)</th>
+              <th class="num">Preço Total (MZN)</th>
+              <th class="num">IVA (<span class="iva-label">16%</span>)</th>
+              <th class="num">Total com IVA (MZN)</th>
+              <th class="actions no-print">Ações</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+          <tfoot>
+            <tr>
+              <td colspan="4" class="num">Subtotal do Fornecedor:</td>
+              <td class="num"><span class="sub-total-price">MZN 0,00</span></td>
+              <td class="num"><span class="sub-total-vat">MZN 0,00</span></td>
+              <td class="num"><span class="sub-total-withvat">MZN 0,00</span></td>
+              <td class="no-print"></td>
+            </tr>
+          </tfoot>
+        </table>
+      `;
+
+      // Event bindings
+      const inputSupplier = wrapper.querySelector('.input-supplier');
+      const addItemBtn = wrapper.querySelector('.add-item');
+      const removeSupplierBtn = wrapper.querySelector('.remove-supplier');
+
+      inputSupplier.addEventListener('input', () => {
+        // Atualiza a coluna "Fornecedor" em cada linha
+        wrapper.querySelectorAll('tbody tr .cell-supplier').forEach(td => {
+          td.textContent = inputSupplier.value.trim() || '—';
+        });
+      });
+
+      addItemBtn.addEventListener('click', () => {
+        addItemRow(wrapper);
+      });
+
+      removeSupplierBtn.addEventListener('click', () => {
+        wrapper.remove();
+        updateAllTotals();
+      });
+
+      // Começa com 1 linha
+      addItemRow(wrapper);
+      return wrapper;
+    }
+
+    function addItemRow(supplierCard) {
+      const tbody = supplierCard.querySelector('tbody');
+      const tr = document.createElement('tr');
+
+      tr.innerHTML = `
+        <td class="cell-supplier">${supplierCard.querySelector('.input-supplier').value.trim() || '—'}</td>
+        <td><input type="text" class="input-item" placeholder="Descrição do item" /></td>
+        <td class="num"><input type="number" class="input-qty" min="0" step="1" value="0" /></td>
+        <td class="num"><input type="number" class="input-unit" min="0" step="0.01" value="0.00" /></td>
+        <td class="num"><span class="cell-price">MZN 0,00</span></td>
+        <td class="num"><span class="cell-vat">MZN 0,00</span></td>
+        <td class="num"><span class="cell-withvat">MZN 0,00</span></td>
+        <td class="actions no-print">
+          <button class="btn btn-danger btn-sm remove-row">Remover</button>
+        </td>
+      `;
+
+      // Listeners de cálculo
+      const qtyInput = tr.querySelector('.input-qty');
+      const unitInput = tr.querySelector('.input-unit');
+      const removeBtn = tr.querySelector('.remove-row');
+
+      function recalcRow() {
+        const qty = toNumber(qtyInput.value);
+        const unit = toNumber(unitInput.value);
+        const price = round2(qty * unit);
+        const vat = round2(price * currentIVARate());
+        const withvat = round2(price + vat);
+
+        tr.querySelector('.cell-price').textContent = fmt.format(price);
+        tr.querySelector('.cell-vat').textContent = fmt.format(vat);
+        tr.querySelector('.cell-withvat').textContent = fmt.format(withvat);
+
+        updateSupplierTotals(supplierCard);
+        updateGrandTotals();
+      }
+
+      qtyInput.addEventListener('input', recalcRow);
+      unitInput.addEventListener('input', recalcRow);
+
+      removeBtn.addEventListener('click', () => {
+        tr.remove();
+        updateSupplierTotals(supplierCard);
+        updateGrandTotals();
+      });
+
+      tbody.appendChild(tr);
+      // Calcula linha após inserir
+      recalcRow();
+    }
+
+    // ---------- Cálculos de Totais ----------
+    function updateSupplierTotals(supplierCard) {
+      let subtotalPrice = 0, subtotalVAT = 0, subtotalWithVAT = 0;
+
+      supplierCard.querySelectorAll('tbody tr').forEach(tr => {
+        const price = currencyCellToNumber(tr.querySelector('.cell-price').textContent);
+        const vat = currencyCellToNumber(tr.querySelector('.cell-vat').textContent);
+        const withvat = currencyCellToNumber(tr.querySelector('.cell-withvat').textContent);
+        subtotalPrice += price;
+        subtotalVAT += vat;
+        subtotalWithVAT += withvat;
+      });
+
+      supplierCard.querySelector('.sub-total-price').textContent = fmt.format(round2(subtotalPrice));
+      supplierCard.querySelector('.sub-total-vat').textContent = fmt.format(round2(subtotalVAT));
+      supplierCard.querySelector('.sub-total-withvat').textContent = fmt.format(round2(subtotalWithVAT));
+    }
+
+    function updateGrandTotals() {
+      let grandPrice = 0, grandVAT = 0, grandWithVAT = 0;
+
+      document.querySelectorAll('#suppliers .card').forEach(card => {
+        grandPrice  += currencyCellToNumber(card.querySelector('.sub-total-price').textContent);
+        grandVAT    += currencyCellToNumber(card.querySelector('.sub-total-vat').textContent);
+        grandWithVAT+= currencyCellToNumber(card.querySelector('.sub-total-withvat').textContent);
+      });
+
+      byId('grandTotalPrice').textContent   = fmt.format(round2(grandPrice));
+      byId('grandTotalVAT').textContent     = fmt.format(round2(grandVAT));
+      byId('grandTotalWithVAT').textContent = fmt.format(round2(grandWithVAT));
+    }
+
+    function currencyCellToNumber(text) {
+      // Remove tudo que não for dígito, vírgula, ponto, ou sinal
+      const normalized = text.replace(/[^\d,.-]/g, '').replace(/\./g,'').replace(',', '.');
+      return toNumber(normalized);
+    }
+
+    function updateAllTotals() {
+      document.querySelectorAll('#suppliers .card').forEach(card => updateSupplierTotals(card));
+      updateGrandTotals();
+    }
+
+    function refreshIVAlabels() {
+      const pct = toNumber(byId('ivaRate').value);
+      document.querySelectorAll('.iva-label').forEach(el => el.textContent = `${pct}%`);
+    }
+
+    // ---------- Exportação ----------
+    function exportCSV() {
+      const rows = [];
+      const sep = ';';
+      rows.push([
+        'Fornecedor','Item','Quantidade','Preço unitário (MZN)','Preço Total (MZN)',
+        `IVA (${toNumber(byId('ivaRate').value)}%)`, 'Total com IVA (MZN)'
+      ].join(sep));
+
+      let gPrice=0, gVAT=0, gWithVAT=0;
+
+      document.querySelectorAll('#suppliers .card').forEach(card => {
+        const supplierName = (card.querySelector('.input-supplier').value || '').trim();
+        card.querySelectorAll('tbody tr').forEach(tr => {
+          const item = tr.querySelector('.input-item').value.replaceAll(sep, ',').trim();
+          const qty = toNumber(tr.querySelector('.input-qty').value);
+          const unit = toNumber(tr.querySelector('.input-unit').value);
+
+          const price = currencyCellToNumber(tr.querySelector('.cell-price').textContent);
+          const vat   = currencyCellToNumber(tr.querySelector('.cell-vat').textContent);
+          const withv = currencyCellToNumber(tr.querySelector('.cell-withvat').textContent);
+
+          gPrice += price; gVAT += vat; gWithVAT += withv;
+
+          rows.push([
+            `"${(supplierName || '—').replaceAll('"','""')}"`,
+            `"${(item || '—').replaceAll('"','""')}"`,
+            qty,
+            unit.toFixed(2).replace('.',','), // pt format
+            price.toFixed(2).replace('.',','),
+            vat.toFixed(2).replace('.',','),
+            withv.toFixed(2).replace('.',',')
+          ].join(sep));
+        });
+
+        // Linha de subtotal por fornecedor
+        const sPrice = currencyCellToNumber(card.querySelector('.sub-total-price').textContent);
+        const sVAT   = currencyCellToNumber(card.querySelector('.sub-total-vat').textContent);
+        const sWith  = currencyCellToNumber(card.querySelector('.sub-total-withvat').textContent);
+        rows.push(['Subtotal', `"${(supplierName||'—').replaceAll('"','""')}"`, '', '', sPrice.toFixed(2).replace('.',','), sVAT.toFixed(2).replace('.',','), sWith.toFixed(2).replace('.',',')].join(sep));
+      });
+
+      // Linha de totais gerais
+      rows.push(['Totais Gerais','','','', gPrice.toFixed(2).replace('.',','), gVAT.toFixed(2).replace('.',','), gWithVAT.toFixed(2).replace('.',',')].join(sep));
+
+      const blob = new Blob([rows.join('\n')], {type:'text/csv;charset=utf-8;'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const date = new Date().toISOString().slice(0,10);
+      a.download = `Mapa_Comparativo_MZ_${date}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    // ---------- Inicialização ----------
+    document.addEventListener('DOMContentLoaded', () => {
+      const container = byId('suppliers');
+      const addSupplierBtn = byId('addSupplierBtn');
+      container.appendChild(createSupplierCard()); // começa com 1 fornecedor
+
+      addSupplierBtn.addEventListener('click', () => {
+        container.appendChild(createSupplierCard());
+        updateGrandTotals();
+      });
+
+      byId('ivaRate').addEventListener('input', () => {
+        refreshIVAlabels();
+        // Recalcular tudo (basta recalcular as linhas mudando a taxa)
+        document.querySelectorAll('#suppliers tbody tr').forEach(tr => {
+          // Força re-cálculo reutilizando valores existentes
+          const qty = tr.querySelector('.input-qty');
+          qty.dispatchEvent(new Event('input', {bubbles:true}));
+        });
+      });
+
+      byId('exportCsvBtn').addEventListener('click', exportCSV);
+      byId('printBtn').addEventListener('click', () => window.print());
+
+      refreshIVAlabels();
+      updateGrandTotals();
+    });
+  </script>
+  
+
+<script>
+    const modal = document.getElementById('helpModal');
+    const closeBtn = document.getElementById('closeHelpBtn');
+
+    // Se quiser sempre mostrar, deixa assim:
+    modal.style.display = 'flex';
+
+    // Se quiser mostrar só na primeira vez, usa localStorage:
+     if (!localStorage.getItem('helpShown')) { modal.style.display = 'flex'; }
+     else { modal.style.display = 'none'; }
+
+    closeBtn.addEventListener('click', function() {
+      modal.style.display = 'none';
+      // Para mostrar só na primeira vez:
+      // localStorage.setItem('helpShown', 'true');
+    });
+  </script>
+
+</body>
+</html>
